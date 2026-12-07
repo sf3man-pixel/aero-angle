@@ -2,7 +2,7 @@
 ClickHouse(kstock DB) 분봉 로더 — 읽기 전용, 서버 부하 최소화
 
 접속 정보는 코드에 넣지 않는다.
-  CH_URL       기본 http://k2yhome.asuscomm.com:38123  (HTTP 인터페이스)
+  CH_URL       필수. 예: http://<서버주소>:<포트>  (HTTP 인터페이스)
   CH_USER / CH_PASSWORD  선택. 없으면 인증 헤더 없이 보낸다 (프록시가 주입하는 환경용)
 
 모든 쿼리에 readonly=1, max_execution_time, max_threads 제한을 붙인다. 쓰기/DDL 은 보내지 않는다.
@@ -53,7 +53,9 @@ def query(sql, fmt="Parquet", timeout=180):
     head = sql.lstrip().split(None, 1)[0].upper()
     if head not in ("SELECT", "WITH", "DESCRIBE", "SHOW", "EXISTS"):
         raise ValueError("읽기 쿼리만 허용: " + head)
-    url = os.environ.get("CH_URL", "http://k2yhome.asuscomm.com:38123")
+    url = os.environ.get("CH_URL")
+    if not url:
+        raise SystemExit("환경변수 CH_URL 이 필요합니다. 예: export CH_URL=http://<서버주소>:<포트>")
     r = requests.post(url, params={**SETTINGS, "database": DB, "default_format": fmt},
                       data=sql.encode(), auth=_auth(), timeout=timeout)
     if r.status_code != 200:

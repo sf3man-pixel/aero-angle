@@ -52,10 +52,12 @@
   개발 70%(시간순 3조각, 안정성 점수) / 홀드아웃 30%, 검증 손실이면 매매 안 함,
   보수적 체결(다음 봉 시가 + 1틱, 충격비용, 같은 봉 익절·손절이면 손절, 동시 3종목, 일손실 한도)
 - 합성 데이터 검증 결과: 패턴 있음 → score 홀드아웃 +331만 원/일 (랜덤 −56만), 패턴 없음 → 두 전략 모두 "매매 안 함" (미래 데이터 누수 없음)
+- `krdata_ch.py` + `dolpago_v2.py --source clickhouse`: 읽기 전용 ClickHouse 분봉 로더 (다른 세션이 작성, `python krdata_ch.py inspect`로 스키마 확인 가능). 접속 테스트 전이라 컬럼 자동 매칭이 맞는지 확인 필요
+- `krdata.py`: 네이버 유니버스 + 야후 캐시 로더 (야후 경로는 중단)
 - 실제 데이터 실행은 아직 없음 (클라우드 세션에서는 야후/KRX/네이버/ClickHouse 접속 불가)
 
 ## 6. 데이터 서버 (사용자 ClickHouse)
-- 주소·포트·계정은 문서와 코드에 적지 않는다. 실행하는 PC의 환경변수(`CH_HOST`, `CH_PORT`, `CH_USER`, `CH_PASSWORD`)로만 받는다.
+- 주소·포트·계정은 문서와 코드에 적지 않는다. 실행하는 PC의 환경변수(`CH_URL`, `CH_USER`, `CH_PASSWORD`, 선택 `CH_DB`)로만 받는다.
 - ClickHouse 26.3, HTTP 인터페이스 (암호화 없음 → 클라우드 세션에서는 접속 불가, 사용자 PC/서버에서만)
 - `kstock`: `stock_trades`(체결 7.0억), `stock_orderbook`(호가 12.2억), `stock_bar_1m`(2.7억), `stock_bar_1d`(724만),
   `stock_master`(8,626), `stock_listing`, `univ200`/`univ_top200`(일별 유니버스), `stock_vi`(VI 19만), `market_session`, `*_ls`(LS증권 피드)
@@ -65,7 +67,7 @@
 
 ## 7. 다음 작업 (순서대로)
 1. kstock 스키마 확인: 컬럼, 정렬/파티션 키, 시간대, 기간, 체결의 매수/매도 주도 구분 컬럼 유무
-2. `dolpago_v2.py`에 `--source clickhouse` 로더 추가: 날짜별 `univ_top200` 종목의 `stock_bar_1m` → 종목별 OHLCV DataFrame,
+2. (로더는 이미 있음 — 스키마에 맞게 점검·수정) `--source clickhouse`: 날짜별 `univ_top200` 종목의 `stock_bar_1m` → 종목별 OHLCV DataFrame,
    로컬 캐시(data/ 아래, 커밋 금지), 접속 정보는 환경변수 (`CH_HOST`, `CH_USER`, `CH_PASSWORD` 등). 비밀번호 커밋 금지
 3. 3~6개월 이상으로 v2 실행 → 홀드아웃에서 rule/score 가 random·breakout 보다 확실히 나은지, 비용을 넘는지
 4. 틱 버전 v3: `stock_trades`/`stock_orderbook`으로 실제 매수·매도 주도 비율, 큰 체결 ÷ 1분 평균, 쓸고 올라간 호가 수,
