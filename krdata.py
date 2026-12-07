@@ -129,7 +129,10 @@ def load_yf_cached(tickers, days=29, cache_dir="data/yf_1m", refresh=True, worke
             return t, None
         df = pd.concat(parts)
         df = df[~df.index.duplicated(keep="last")].sort_index()
-        df.to_csv(path)
+        if refresh:   # 읽기 전용 실행에서는 쓰지 않는다 (병렬 실행 시 반쯤 쓴 파일을 읽는 문제)
+            tmp = f"{path}.{os.getpid()}.tmp"
+            df.to_csv(tmp)
+            os.replace(tmp, path)
         return t, df
 
     out = {}
