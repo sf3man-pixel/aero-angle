@@ -45,7 +45,8 @@ import time
 import numpy as np
 import pandas as pd
 
-from backtest_dolpago import load_csv_dir, load_yfinance, tick_size, universe_pykrx
+from backtest_dolpago import load_csv_dir, tick_size, universe_pykrx
+from krdata import load_yf_cached, universe_naver
 
 WINDOWS = [1, 3, 5, 10, 30]
 BARS_PER_DAY = 381
@@ -161,11 +162,17 @@ def build(df, prev_close_by_day=None):
     f["chg_prev"] = (c / prev_close - 1) * 100
     f["vwap_dev"] = (c / (cs_pv / np.where(cs_v > 0, cs_v, np.nan)) - 1) * 100
     f["new_high"] = (h >= np.nan_to_num(prev_high, nan=np.inf)).astype(float)
-    f["big_bar"] = np.log((amt + 1) / (avg_amt + 1))
-    f["tod"] = bar_no / BARS_PER_DAY
+    # (big_bar 는 accel_1 과 수식이 같아 제거했다: KS 선별에서 같은 특징이 두 번 뽑히는 문제)
+    # 관심도: 오늘 누적 거래대금 ÷ (이전 최대 5일 하루 거래대금 평균 × 경과 시간 비율)
+    day_tot = pd.Series(amt).groupby(day_id).sum().to_numpy()
+    prev_mean = pd.Series(day_tot).shift(1).rolling(5, min_periods=1).mean().to_numpy()
+    mins = ((df.index - day) / pd.Timedelta(minutes=1)).to_numpy().astype(float) - 540   # 09:00 기준 분
+    f["tod"] = mins / 390
+    f["rel_amt"] = np.log((cs_amt + 1) / (prev_mean[day_id] * np.clip(mins + 1, 1, 390) / 390 + 1))
     F = pd.DataFrame(f).replace([np.inf, -np.inf], np.nan)
     arr = dict(o=o, h=h, l=l, c=c, day=day.to_numpy(), day_id=day_id, bar_no=bar_no,
-               avg_amt=avg_amt, cum_amt=cs_amt, ts=df.index.to_numpy())
+               avg_amt=avg_amt, cum_amt=cs_amt, ts=df.index.to_numpy(),
+               mins=mins, day_last_min=pd.Series(mins).groupby(day_id).transform("max").to_numpy())
     return arr, F
 
 
@@ -189,6 +196,23 @@ def label(arr, horizon, up, down):
         lab[dn], lab[upm] = -1, 1
         done |= dn | upm
     return lab
+
+
+def add_live_rank(stocks):
+    """각 분마다 '그 시각까지의 당일 누적 거래대금' 순위를 유니버스 전체에서 매긴다 (1 = 최대).
+    돌파고의 감시 종목(당일 거래대금 상위 100~200)을 시점별로 재현한다. 미래 정보는 쓰지 않는다:
+    그 분에 거래가 없던 종목은 직전 값으로 채운다."""
+    ts = np.unique(np.concatenate([s["ts"] for s in stocks]))
+    M = np.full((len(ts), len(stocks)), np.nan)
+    for j, s in enumerate(stocks):
+        M[np.searchsorted(ts, s["ts"]), j] = s["cum_amt"]
+    day = ts.astype("datetime64[D]")
+    M = pd.DataFrame(M).groupby(day).ffill().to_numpy()
+    R = pd.DataFrame(M).rank(axis=1, ascending=False, method="min").to_numpy()
+    for j, s in enumerate(stocks):
+        r = R[np.searchsorted(ts, s["ts"]), j]
+        s["live_rank"] = r
+        s["F"]["live_rank"] = np.log(r)
 
 
 # ====================================================================== 시뮬레이터
@@ -343,7 +367,11 @@ def main():
     p.add_argument("--stocks", type=int, default=80)
     p.add_argument("--days", type=int, default=40)
     p.add_argument("--tickers", nargs="*")
-    p.add_argument("--universe", choices=["none", "pykrx"], default="none")
+    p.add_argument("--universe", choices=["none", "pykrx", "naver"], default="none",
+                   help="naver: 네이버 증권 API, 백테스트 이전 기간 거래대금 순위 (pykrx 는 KRX 로그인 필요)")
+    p.add_argument("--no-refresh", action="store_true", help="yfinance: 다운로드 없이 data/yf_1m 캐시만 사용")
+    p.add_argument("--holdout-pos", choices=["last", "first"], default="last",
+                   help="홀드아웃 위치. first = 앞 30%% 날짜를 홀드아웃으로 (기간을 바꾼 추가 검증)")
     p.add_argument("--top", type=int, default=150)
     p.add_argument("--csv-dir", default="data/minute")
     p.add_argument("--horizon", type=int, default=10, help="라벨: 이후 N봉")
@@ -363,6 +391,12 @@ def main():
     p.add_argument("--daily-stop", type=float, default=500_000, help="일일 손실 한도(원)")
     p.add_argument("--min-cum-amount", type=float, default=10.0, help="당일 누적 거래대금(억) 이상만 진입")
     p.add_argument("--min-price", type=float, default=0)
+    p.add_argument("--live-top", type=int, default=0, help="그 시각 당일 누적 거래대금 순위 N위 안 종목만 진입 (0=끔)")
+    p.add_argument("--hide-holdout", action="store_true",
+                   help="홀드아웃 결과를 출력/저장하지 않는다 (실험 중 홀드아웃 열람 횟수를 줄이기 위함)")
+    p.add_argument("--tickers-file", help="yfinance: 공백 구분 티커 목록 파일")
+    p.add_argument("--ks-contrast", choices=["all", "dump"], default="all",
+                   help="rule 특징 선별: 슈팅 vs 전체(all) 또는 슈팅 vs 떡락(dump, 방향만 구분)")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--out", default="results/v2")
     a = p.parse_args()
@@ -377,10 +411,19 @@ def main():
     elif a.source == "csv":
         data = load_csv_dir(a.csv_dir)
     else:
-        tickers = a.tickers or (universe_pykrx(a.top) if a.universe == "pykrx" else None)
-        if not tickers:
-            raise SystemExit("--tickers 또는 --universe pykrx 필요")
-        data = load_yfinance(tickers)
+        if a.tickers:
+            tickers = a.tickers
+        elif a.tickers_file:
+            tickers = open(a.tickers_file).read().split()
+        elif a.universe == "pykrx":
+            tickers = universe_pykrx(a.top)
+        elif a.universe == "naver":
+            tickers = universe_naver(a.top)
+        elif a.no_refresh and os.path.isdir("data/yf_1m"):
+            tickers = sorted(f[:-4] for f in os.listdir("data/yf_1m") if f.endswith(".csv"))
+        else:
+            raise SystemExit("--tickers 또는 --universe pykrx|naver 필요")
+        data = load_yf_cached(tickers, refresh=not a.no_refresh)
     stocks, frames = [], []
     for code, df in data.items():
         if len(df) < 200:
@@ -389,11 +432,19 @@ def main():
         arr["code"] = code
         arr["lab"] = label(arr, a.horizon, a.up, a.down)
         arr["F"] = F
-        arr["ok"] = (arr["cum_amt"] >= a.min_cum_amount * 1e8) & (arr["c"] >= a.min_price) & (arr["bar_no"] < BARS_PER_DAY - 10)
+        arr["ok"] = (arr["cum_amt"] >= a.min_cum_amount * 1e8) & (arr["c"] >= a.min_price) & (arr["mins"] <= arr["day_last_min"] - 15)   # 장 마감 15분 전까지만 진입 (야후는 14:59 봉까지)
         stocks.append(arr)
+    add_live_rank(stocks)
+    if a.live_top > 0:
+        for s in stocks:
+            s["ok"] &= s["live_rank"] <= a.live_top
     days = np.sort(np.unique(np.concatenate([s["day"] for s in stocks])))
-    cut = int(len(days) * (1 - a.holdout))
-    dev, hold = days[:cut], days[cut:]
+    if a.holdout_pos == "last":
+        cut = int(len(days) * (1 - a.holdout))
+        dev, hold = days[:cut], days[cut:]
+    else:
+        cut = int(round(len(days) * a.holdout))
+        hold, dev = days[:cut], days[cut:]
     chunks = np.array_split(dev, 3)
     print(f"  종목 {len(stocks)}, 거래일 {len(days)} (개발 {len(dev)} / 홀드아웃 {len(hold)}), {time.time() - t0:.0f}s")
     if len(hold) < 3 or len(dev) < 6:
@@ -413,9 +464,25 @@ def main():
     sim = Sim(stocks, a)
     results, trades_out = {}, {}
 
+    def random_baseline(sig_key, tp, sl, hd, reps=20):
+        """같은 진입 빈도 랜덤 진입 (같은 청산, 떡락 청산 없음). 홀드아웃 일평균 손익의 분포도 남긴다."""
+        n_sig = sum(int((s[sig_key] & s["ok"] & np.isin(s["day"], hold)).sum()) for s in stocks)
+        n_ok = sum(int((s["ok"] & np.isin(s["day"], hold)).sum()) for s in stocks)
+        rs = []
+        for _ in range(reps):
+            for s in stocks:
+                s["sig_rand"] = rng.random(len(s["c"])) < n_sig / max(n_ok, 1)
+            rs.append(stats(sim.run("sig_rand", hold, tp, sl, hd), hold))
+        pdays = np.array([r["per_day"] for r in rs])
+        return dict(desc=f"{sig_key} 와 같은 빈도 랜덤 진입 {reps}회 평균 (일평균 5~95%: "
+                         f"{np.percentile(pdays, 5):,.0f} ~ {np.percentile(pdays, 95):,.0f}원)",
+                    exit=dict(tp=tp, sl=sl, hold=hd),
+                    holdout={k: round(float(np.mean([r[k] for r in rs])), 2) for k in rs[0]})
+
     # ---------------------------------------------------------------- 2. rule (돌파고 원형)
     print("[2] rule: KS 특징 선별 + 조건 조합 탐색 (개발 구간, 조각 안정성 점수)")
-    sc = sorted(((ks(Xd[yd == 1, j], Xd[:, j]), f) for j, f in enumerate(feats)), reverse=True)[:a.k]
+    base = (yd == -1) if a.ks_contrast == "dump" else np.ones(len(yd), bool)
+    sc = sorted(((ks(Xd[yd == 1, j], Xd[base, j]), f) for j, f in enumerate(feats)), reverse=True)[:a.k]
     for (d, sgn), f in sc:
         print(f"  {f:12s} KS={d:.3f} 슈팅 때 {'큼' if sgn > 0 else '작음'}")
     qs = np.array([0.7, 0.8, 0.9, 0.95, 0.98])
@@ -463,6 +530,7 @@ def main():
         t = sim.run("sig_rule", hold, tp, sl, hd)
         results["rule"]["holdout"] = stats(t, hold)
         trades_out["rule"] = t
+        results["rand_rule"] = random_baseline("sig_rule", tp, sl, hd)
 
     # ---------------------------------------------------------------- 3. score (로지스틱)
     print("[3] score: 슈팅/떡락 확률 모델")
@@ -541,16 +609,7 @@ def main():
         results["score"]["holdout"] = stats(t, hold)
         trades_out["score"] = t
 
-        # 랜덤 기준선: score 와 같은 진입 빈도, 같은 청산
-        n_sig = sum(int((s["sig_score"] & s["ok"] & np.isin(s["day"], hold)).sum()) for s in stocks)
-        n_ok = sum(int((s["ok"] & np.isin(s["day"], hold)).sum()) for s in stocks)
-        rs = []
-        for r in range(10):
-            for s in stocks:
-                s["sig_rand"] = rng.random(len(s["c"])) < n_sig / max(n_ok, 1)
-            rs.append(stats(sim.run("sig_rand", hold, tp, sl, hd), hold))
-        results["random"] = dict(desc="같은 빈도 랜덤 진입 10회 평균 (떡락 청산 없음)", exit=dict(tp=tp, sl=sl, hold=hd),
-                                 holdout={k: round(float(np.mean([r[k] for r in rs])), 2) for k in rs[0]})
+        results["rand_score"] = random_baseline("sig_score", tp, sl, hd)
 
     # ---------------------------------------------------------------- 4. breakout 기준선
     for s in stocks:
@@ -569,7 +628,16 @@ def main():
                                    holdout=stats(sim.run("sig_bo", hold, tp, sl, hd), hold))
 
     # ---------------------------------------------------------------- 5. 보고
-    print("\n[결과] 홀드아웃 = 선택에 한 번도 쓰지 않은 마지막 날짜들")
+    if a.hide_holdout:
+        for name in list(results):
+            if name.startswith("rand_"):
+                del results[name]
+            else:
+                results[name].pop("holdout", None)
+        trades_out = {}
+        print("\n[결과] --hide-holdout: 개발 구간만 표시 (홀드아웃 미열람)")
+    else:
+        print(f"\n[결과] 홀드아웃 = 선택에 쓰지 않은 날짜 ({a.holdout_pos}) {str(hold[0])[:10]}~{str(hold[-1])[:10]}")
     hdr = f"{'전략':9s} {'구간':6s} {'매매':>5s} {'승률':>6s} {'평균%':>7s} {'손익(원)':>12s} {'일평균':>10s} {'MDD':>10s} {'PF':>5s}"
     print(hdr)
     for name, r in results.items():
