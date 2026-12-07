@@ -35,6 +35,8 @@
   python dolpago_v2.py --source synthetic --strength 0      # 대조군 (패턴 없음 → 손실이어야 정상)
   python dolpago_v2.py --source yfinance --universe pykrx --top 150
   python dolpago_v2.py --source csv --csv-dir data/minute
+  python dolpago_v2.py --source clickhouse --start 2026-06-01 --end 2026-11-30 --live-top 200
+      (CH_URL / CH_USER / CH_PASSWORD 환경변수, 읽기 전용. krdata_ch.py 참고)
 """
 
 import argparse
@@ -47,6 +49,7 @@ import pandas as pd
 
 from backtest_dolpago import load_csv_dir, tick_size, universe_pykrx
 from krdata import load_yf_cached, universe_naver
+from krdata_ch import load_clickhouse, parse_map
 
 WINDOWS = [1, 3, 5, 10, 30]
 BARS_PER_DAY = 381
@@ -362,7 +365,7 @@ EXIT_GRID = [(tp, sl, hold) for tp in (1.0, 1.5, 2.5, 4.0) for sl in (0.7, 1.0, 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--source", choices=["synthetic", "yfinance", "csv"], default="synthetic")
+    p.add_argument("--source", choices=["synthetic", "yfinance", "csv", "clickhouse"], default="synthetic")
     p.add_argument("--strength", type=float, default=1.0, help="synthetic: 전조→급등 연결 강도 (0=대조군)")
     p.add_argument("--stocks", type=int, default=80)
     p.add_argument("--days", type=int, default=40)
@@ -374,6 +377,15 @@ def main():
                    help="홀드아웃 위치. first = 앞 30%% 날짜를 홀드아웃으로 (기간을 바꾼 추가 검증)")
     p.add_argument("--top", type=int, default=150)
     p.add_argument("--csv-dir", default="data/minute")
+    p.add_argument("--start", help="clickhouse: 시작일 YYYY-MM-DD")
+    p.add_argument("--end", help="clickhouse: 종료일 YYYY-MM-DD")
+    p.add_argument("--ch-univ", default="univ_top200", help="clickhouse: 일별 유니버스 테이블")
+    p.add_argument("--ch-univ-lag", type=int, default=1,
+                   help="clickhouse: 몇 거래일 전 유니버스를 쓸지 (0 = 당일, 당일 거래대금으로 만든 것이면 미래 정보)")
+    p.add_argument("--ch-bar-cols", default="", help='clickhouse: 분봉 컬럼 매핑 "code=..,ts=..,open=.."')
+    p.add_argument("--ch-univ-cols", default="", help='clickhouse: 유니버스 컬럼 매핑 "date=..,code=..,rank=.."')
+    p.add_argument("--ch-utc-offset", type=int, default=None, help="clickhouse: 시각 보정(시간). 기본 자동 감지")
+    p.add_argument("--ch-refresh", action="store_true", help="clickhouse: 캐시(data/ch_1m) 무시하고 다시 받기")
     p.add_argument("--horizon", type=int, default=10, help="라벨: 이후 N봉")
     p.add_argument("--up", type=float, default=2.5, help="라벨: 슈팅 +%%")
     p.add_argument("--down", type=float, default=1.5, help="라벨: 떡락 -%%")
@@ -410,6 +422,12 @@ def main():
         data = make_synthetic(a.stocks, a.days, a.strength, a.seed)
     elif a.source == "csv":
         data = load_csv_dir(a.csv_dir)
+    elif a.source == "clickhouse":
+        if not (a.start and a.end):
+            raise SystemExit("--start, --end 필요")
+        data = load_clickhouse(a.start, a.end, top=a.top, univ_table=a.ch_univ, univ_lag=a.ch_univ_lag,
+                               bar_map=parse_map(a.ch_bar_cols), univ_map=parse_map(a.ch_univ_cols),
+                               utc_offset_hours=a.ch_utc_offset, refresh=a.ch_refresh)
     else:
         if a.tickers:
             tickers = a.tickers

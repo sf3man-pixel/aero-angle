@@ -4,3 +4,4 @@ requests
 matplotlib
 yfinance
 pykrx
+pyarrow
