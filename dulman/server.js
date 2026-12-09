@@ -151,7 +151,7 @@ function addSystem(room, text) {
 }
 
 // ───────────── 메시지 삭제 ─────────────
-function deleteMessages(room, ids, burn = false) {
+function deleteMessages(room, ids, burn = false, reason = 'expired') {
   if (!ids.length) return;
   const set = new Set(ids);
   for (const m of room.messages) {
@@ -166,7 +166,7 @@ function deleteMessages(room, ids, burn = false) {
   }
   room.messages = room.messages.filter((m) => !set.has(m.id));
   save();
-  emit(room.id, 'expired', { ids });
+  emit(room.id, 'expired', { ids, reason });
 }
 
 /** '보는 즉시 삭제': 받는 사람이 모두 읽은 메시지 삭제 */
@@ -248,10 +248,9 @@ async function api(req, res, url) {
 
   if (M === 'GET' && sub === '') return json(res, 200, roomView(room, me));
 
-  // 대화방 폭파 (방장만)
+  // 대화방 삭제: 누구든 삭제하면 모두에게서 삭제 (서버 기록 + 각 기기의 키)
   if (M === 'DELETE' && sub === '') {
-    if (!isOwner) throw new HttpError(403, '방장만 폭파할 수 있어요');
-    emit(room.id, 'deleted', { by: me.id });
+    emit(room.id, 'deleted', { by: me.id, name: me.name });
     for (const s of streams.get(room.id) || []) s.res.end();
     streams.delete(room.id);
     fs.rm(path.join(FILE_DIR, room.id), { recursive: true, force: true }, () => {});
@@ -268,6 +267,26 @@ async function api(req, res, url) {
     addSystem(room, `방장이 메시지 보관 설정을 바꿨어요: ${body.label ? cleanText(body.label, 30) : room.retention.mode}`);
     save();
     return json(res, 200, { retention: room.retention });
+  }
+
+  // 메시지 하나를 모두에게서 삭제
+  if (M === 'DELETE' && sub === 'messages' && m[3]) {
+    const id = Number(m[3]);
+    const msg = room.messages.find((x) => x.id === id && !x.sys);
+    if (!msg || !msg.payloads[me.id]) throw new HttpError(404, '이미 삭제된 메시지예요');
+    deleteMessages(room, [id], false, 'deleted');
+    return json(res, 200, { ok: true });
+  }
+
+  // 화면 캡처 시도 알림
+  if (M === 'POST' && sub === 'alert') {
+    const now = Date.now();
+    if (!me.lastAlert || now - me.lastAlert > 10000) {
+      me.lastAlert = now;
+      addSystem(room, `📸 ${me.name}님이 화면 캡처를 시도했어요`);
+      save();
+    }
+    return json(res, 200, { ok: true });
   }
 
   if (M === 'GET' && sub === 'messages') {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">둘만</string>
+    <!-- ★ 여기를 둘만 서버 주소로 바꾸세요 (예: https://chat.mydomain.com/) -->
+    <string name="server_url" translatable="false">https://example.com/</string>
+</resources>

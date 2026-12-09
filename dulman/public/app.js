@@ -25,6 +25,14 @@ const keyCache = new Map();
 function loadSession() { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }
 function saveSession() { localStorage.setItem(STORE, JSON.stringify(S)); }
 function clearSession() { localStorage.removeItem(STORE); S = null; room = null; es?.close(); es = null; }
+/** 이 기기에 남은 모든 흔적(키, 복호화된 파일) 삭제 */
+function wipeAll() {
+  for (const p of fileUrls.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+  fileUrls.clear(); keyCache.clear(); rows.clear();
+  const list = document.querySelector('#messages');
+  if (list) list.replaceChildren();
+  clearSession();
+}
 
 // ───────────── 공통 ─────────────
 async function api(method, url, body) {
@@ -258,9 +266,9 @@ $('#copy-code').addEventListener('click', () => copy(room.inviteCode));
 $('#share-link').addEventListener('click', shareInvite);
 $('#invite-banner-share').addEventListener('click', shareInvite);
 $('#cancel-room').addEventListener('click', async () => {
-  if (!confirm('대화방을 취소할까요?')) return;
+  if (!confirm('대화방을 삭제할까요?')) return;
   try { await api('DELETE', roomUrl()); } catch { /* 무시 */ }
-  clearSession(); show('screen-welcome');
+  wipeAll(); show('screen-welcome');
 });
 
 // ───────────── 실시간 이벤트 ─────────────
@@ -289,11 +297,15 @@ function connectEvents() {
     if (m) { m.online = d.online; renderHeader(); }
   });
   es.addEventListener('settings', (e) => { room.retention = JSON.parse(e.data).retention; renderHeader(); });
-  es.addEventListener('expired', (e) => { for (const id of JSON.parse(e.data).ids) expireRow(id); });
+  es.addEventListener('expired', (e) => {
+    const d = JSON.parse(e.data);
+    for (const id of d.ids) expireRow(id, d.reason === 'deleted');
+  });
   es.addEventListener('deleted', (e) => {
-    const byMe = JSON.parse(e.data).by === S?.memberId;
-    clearSession();
-    if (!byMe) alert('방장이 대화방을 폭파했어요. 서버의 모든 기록이 지워졌어요.');
+    const d = JSON.parse(e.data);
+    const byMe = d.by === S?.memberId;
+    wipeAll();
+    if (!byMe) alert(`${d.name || '상대방'}님이 대화방을 삭제했어요.\n이 기기에서도 대화와 암호화 키가 모두 지워졌어요.`);
     location.reload();
   });
 }
@@ -307,6 +319,8 @@ function renderHeader() {
   const online = others.filter((m) => m.online).length;
   $('#peer-status').textContent = online ? (others.length === 1 ? '● 접속 중' : `● ${online}명 접속 중`) : '';
   $('#room-retention').textContent = retentionLabel(room.retention);
+  $('#secure-badge').hidden = !isNative;
+  renderWatermark();
   $('#menu-title').textContent = room.title || '대화방 메뉴';
   $('#menu-members').textContent = `참여자 ${room.members.length}/${room.capacity}: ` + room.members.map((m) => m.name + (m.id === room.ownerId ? '(방장)' : '') + (m.id === S.memberId ? '(나)' : '')).join(', ');
   $$('.owner-only').forEach((b) => { b.hidden = room.ownerId !== S.memberId; });
@@ -319,6 +333,7 @@ function renderHeader() {
 let chatOpened = false;
 function openChat() {
   show('screen-chat');
+  $('#watermark').hidden = false;
   renderHeader();
   if (!chatOpened) { chatOpened = true; sync(); }
 }
@@ -427,6 +442,7 @@ function renderMessage(m, obj, mine) {
   list.append(row);
 
   rows.set(m.id, { el: row, to: m.to || [], from: m.from, burn: m.burn });
+  attachActions(row, m.id, obj);
   updateUnread(m.id);
   lastRender = { from: m.from, minute, day: d.toDateString(), el: row };
 
@@ -478,10 +494,22 @@ function renderFile(f, m) {
   const info = el('div', 'file-info');
   info.append(el('div', 'file-name', String(f.name || '파일')), el('div', 'file-size', fmtSize(f.size) + ' · 탭해서 저장'));
   card.append(info);
-  card.addEventListener('click', () => getFileUrl(f, card).then((url) => {
-    const a = el('a'); a.href = url; a.download = String(f.name || 'file'); document.body.append(a); a.click(); a.remove();
-  }).catch((e) => toast(e.message)));
+  card.addEventListener('click', () => getFileUrl(f, card).then((url) => saveFile(url, f)).catch((e) => toast(e.message)));
   return card;
+}
+
+async function saveFile(url, f) {
+  const name = String(f.name || 'file');
+  if (!isNative) {
+    const a = el('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+    return;
+  }
+  // 안드로이드 앱: 브라우저 다운로드 대신 네이티브로 저장 (1MB씩 전달)
+  const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const id = window.DulmanNative.saveStart(name, String(f.mime || 'application/octet-stream'));
+  if (id < 0) return toast('저장 실패');
+  for (let i = 0; i < buf.length; i += 768 * 1024) window.DulmanNative.saveChunk(id, b64encode(buf.subarray(i, i + 768 * 1024)));
+  toast(window.DulmanNative.saveEnd(id) ? '다운로드 폴더에 저장했어요' : '저장 실패');
 }
 
 function markGone(box) {
@@ -758,6 +786,7 @@ function openViewer(type, url, f) {
   img.hidden = type !== 'image'; vid.hidden = type !== 'video';
   if (type === 'image') img.src = url; else { vid.src = url; vid.play().catch(() => {}); }
   save.href = url; save.download = String(f.name || 'file'); save.hidden = false;
+  save.onclick = (e) => { if (isNative) { e.preventDefault(); saveFile(url, f).catch((err) => toast(err.message)); } };
   v.hidden = false;
 }
 function closeViewer() { const v = $('#viewer'); $('video', v).pause(); v.hidden = true; }
@@ -813,16 +842,80 @@ $$('.menu-item[data-act]').forEach((b) => b.addEventListener('click', async () =
       if (!('Notification' in window)) return toast('이 브라우저는 알림을 지원하지 않아요');
       toast((await Notification.requestPermission()) === 'granted' ? '알림을 켰어요' : '알림이 차단돼 있어요');
       break;
-    case 'logout':
-      if (confirm('이 기기에서 나갈까요?\n암호화 키가 이 기기에서 지워져서 다시 들어올 수 없어요.')) { clearSession(); location.reload(); }
-      break;
     case 'delete':
-      if (confirm('대화방을 폭파할까요?\n서버의 모든 메시지와 파일이 삭제되고 모두 대화방에서 나가게 돼요.')) {
-        try { await api('DELETE', roomUrl()); } catch (e) { return toast(e.message); }
-        clearSession(); location.reload();
+      if (confirm('대화방을 삭제할까요?\n나뿐 아니라 모든 사람의 기기와 서버에서 메시지·사진·파일·암호화 키가 지워지고, 되돌릴 수 없어요.')) {
+        try { await api('DELETE', roomUrl()); } catch (e) { if (e.status !== 404) return toast(e.message); }
+        wipeAll(); location.reload();
       }
       break;
   }
 }));
+
+// ───────────── 메시지 길게 눌러 삭제 ─────────────
+let actionTarget = null;
+function attachActions(row, id, obj) {
+  const open = (e) => {
+    e?.preventDefault();
+    actionTarget = { id, obj };
+    $('[data-msg=copy]').hidden = obj.t !== 'text';
+    $('#msg-dialog').showModal();
+  };
+  row.addEventListener('contextmenu', open);
+  let timer = null;
+  row.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') timer = setTimeout(() => open(), 550); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointermove']) row.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementY) > 3) clearTimeout(timer); });
+}
+$$('[data-msg]').forEach((b) => b.addEventListener('click', async () => {
+  $('#msg-dialog').close();
+  if (!actionTarget) return;
+  const { id, obj } = actionTarget;
+  if (b.dataset.msg === 'copy') { navigator.clipboard?.writeText(String(obj.text ?? '')).then(() => toast('복사했어요')).catch(() => {}); return; }
+  if (!confirm('이 메시지를 모두에게서 삭제할까요?\n상대방 화면과 서버에서도 지워져요.')) return;
+  try { await api('DELETE', roomUrl(`/messages/${id}`)); expireRow(id, true); }
+  catch (e) { if (e.status === 404) expireRow(id, true); else toast(e.message); }
+}));
+
+// ───────────── 캡처 방지 ─────────────
+// 웹 브라우저는 OS의 스크린샷을 막을 수 없어서, 할 수 있는 만큼 가리고·알리고·추적되게 함.
+// 안드로이드 앱(android/)으로 실행하면 FLAG_SECURE 로 캡처·화면녹화가 실제로 차단됨.
+const isNative = !!window.DulmanNative;
+function shield(on) { document.documentElement.classList.toggle('shielded', on); }
+window.addEventListener('blur', () => shield(true));
+window.addEventListener('focus', () => shield(false));
+document.addEventListener('visibilitychange', () => shield(document.visibilityState !== 'visible'));
+
+let lastCapture = 0;
+function captureAttempt() {
+  shield(true);
+  setTimeout(() => { if (document.hasFocus()) shield(false); }, 2000);
+  navigator.clipboard?.writeText('캡처가 금지된 대화방이에요 🔒').catch(() => {});
+  if (!S || !chatOpened || Date.now() - lastCapture < 3000) return;
+  lastCapture = Date.now();
+  api('POST', roomUrl('/alert'), { type: 'capture' }).catch(() => {});
+  toast('📸 캡처 금지! 다른 사람들에게 알림이 갔어요', 3500);
+}
+window.onNativeCapture = captureAttempt; // 안드로이드 14+ 앱에서 캡처 시도 감지
+document.addEventListener('keyup', (e) => { if (e.key === 'PrintScreen') captureAttempt(); });
+document.addEventListener('keydown', (e) => {
+  const macShot = e.metaKey && e.shiftKey && ['Digit3', 'Digit4', 'Digit5', 'Digit6'].includes(e.code);
+  const winSnip = e.metaKey && e.shiftKey && e.code === 'KeyS';
+  const print = (e.ctrlKey || e.metaKey) && e.code === 'KeyP';
+  const save = (e.ctrlKey || e.metaKey) && e.code === 'KeyS' && !e.shiftKey;
+  if (print || save) e.preventDefault();
+  if (e.key === 'PrintScreen' || macShot || winSnip || print) captureAttempt();
+});
+document.addEventListener('contextmenu', (e) => { if (e.target.closest?.('#screen-chat, #viewer')) e.preventDefault(); });
+document.addEventListener('dragstart', (e) => { if (e.target.closest?.('#screen-chat, #viewer')) e.preventDefault(); });
+window.addEventListener('beforeprint', captureAttempt);
+
+/** 누가 캡처해서 퍼뜨렸는지 알 수 있게 보는 사람 이름을 흐리게 새김 */
+function renderWatermark() {
+  const me = meM();
+  if (!me) return;
+  const d = new Date();
+  const label = `${me.name} · ${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`.replace(/[<>&"]/g, '');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="150"><text x="20" y="90" transform="rotate(-24 120 75)" font-size="15" font-family="sans-serif" fill="rgba(0,0,0,0.07)">${label}</text></svg>`;
+  $('#watermark').style.backgroundImage = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+}
 
 boot();

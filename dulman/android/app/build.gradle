@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.dulman'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.dulman'
+        minSdk 29          // Android 10 이상
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        release { minifyEnabled false }
+    }
+}
+// 외부 라이브러리 없음 (안드로이드 기본 WebView만 사용)

@@ -272,3 +272,21 @@ dialog.sheet form { margin-top: 14px; }
 .viewer video { max-width: 100vw; max-height: 86dvh; }
 .viewer-close { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 12px; border: 0; background: rgba(255,255,255,.15); color: #fff; width: 40px; height: 40px; border-radius: 50%; font-size: 18px; }
 .viewer-save { position: absolute; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--yellow); color: #3c1e1e; padding: 10px 22px; border-radius: 20px; font-weight: 700; text-decoration: none; }
+
+/* ───── 캡처 방지 ───── */
+#screen-chat .messages, .viewer { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#screen-chat img, .viewer img, .viewer video { -webkit-user-drag: none; }
+.watermark {
+  position: absolute; inset: 0; pointer-events: none; z-index: 5;
+  left: 50%; width: min(520px, 100vw); transform: translateX(-50%); position: fixed;
+}
+.shield-cover {
+  display: none; position: fixed; inset: 0; z-index: 40; background: rgba(186,206,224,.55);
+  -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+  place-items: center; text-align: center; font-size: 15px; color: #3d4a57; font-weight: 700; line-height: 2;
+}
+.shield-cover div { font-size: 15px; }
+html.shielded .shield-cover { display: grid; }
+html.shielded #screen-chat .messages, html.shielded .viewer img, html.shielded .viewer video { filter: blur(24px); }
+.secure-badge { color: #1f9d55; font-weight: 700; }
+@media print { body { display: none !important; } }

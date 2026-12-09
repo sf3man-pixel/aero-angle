@@ -53,13 +53,37 @@ test('정원이 차면 초대 마감, 보는즉시삭제, 파일 삭제', async 
     const r = await fetch(`${BASE}/api/rooms/${A.roomId}/files/${fileId}`, { headers: { authorization: 'Bearer ' + t } });
     assert.equal(r.status, 200); await r.arrayBuffer();
   }
-  await new Promise((r) => setTimeout(r, 200));
-  const gone = await fetch(`${BASE}/api/rooms/${A.roomId}/files/${fileId}`, { headers: { authorization: 'Bearer ' + B.token } });
-  assert.equal(gone.status, 404);
+  let goneStatus;
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    const gone = await fetch(`${BASE}/api/rooms/${A.roomId}/files/${fileId}`, { headers: { authorization: 'Bearer ' + B.token } });
+    goneStatus = gone.status; await gone.arrayBuffer().catch(() => {});
+    if (goneStatus === 404) break;
+  }
+  assert.equal(goneStatus, 404);
 
   // 방장만 설정 변경
   assert.equal((await call('POST', `/api/rooms/${A.roomId}/settings`, { retention: { mode: 'ttl', ttl: 86400000 } }, B.token)).status, 403);
   assert.equal((await call('POST', `/api/rooms/${A.roomId}/settings`, { retention: { mode: 'ttl', ttl: 86400000 } }, A.token)).status, 200);
   const m2 = (await call('POST', `/api/rooms/${A.roomId}/messages`, { payloads }, A.token)).body;
   assert.ok(Math.abs(m2.expiresAt - (Date.now() + 86400000)) < 5000);
+});
+
+test('한쪽이 지우면 모두에게서 삭제 (메시지 하나 / 대화방 전체), 캡처 알림', async () => {
+  const A = (await call('POST', '/api/rooms', { name: 'A', capacity: 2, retention: { mode: 'forever' }, pub: pub() })).body;
+  const B = (await call('POST', '/api/join', { code: A.inviteCode, name: 'B', pub: pub() })).body;
+  const fake = Buffer.alloc(80, 1).toString('base64');
+  const msg = (await call('POST', `/api/rooms/${A.roomId}/messages`, { payloads: { [A.me.id]: fake, [B.me.id]: fake } }, A.token)).body;
+  // B(받은 사람)가 지워도 A 쪽에서도 사라짐
+  assert.equal((await call('DELETE', `/api/rooms/${A.roomId}/messages/${msg.id}`, null, B.token)).status, 200);
+  const left = (await call('GET', `/api/rooms/${A.roomId}/messages`, null, A.token)).body.messages;
+  assert.equal(left.filter((m) => !m.sys).length, 0);
+
+  await call('POST', `/api/rooms/${A.roomId}/alert`, { type: 'capture' }, B.token);
+  const sys = (await call('GET', `/api/rooms/${A.roomId}/messages`, null, A.token)).body.messages.filter((m) => m.sys);
+  assert.ok(sys.some((m) => m.text.includes('캡처')));
+
+  // 방장이 아닌 B가 방을 지워도 전체 삭제
+  assert.equal((await call('DELETE', `/api/rooms/${A.roomId}`, null, B.token)).status, 200);
+  assert.equal((await call('GET', `/api/rooms/${A.roomId}`, null, A.token)).status, 404);
 });

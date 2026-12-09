@@ -71,7 +71,7 @@
         <button id="share-link" class="btn primary">링크 보내기</button>
       </div>
       <p class="hint">누군가 들어오면 대화방이 자동으로 열려요.</p>
-      <button id="cancel-room" class="link-btn">대화방 취소</button>
+      <button id="cancel-room" class="link-btn">대화방 삭제</button>
     </div>
   </section>
 
@@ -80,7 +80,7 @@
     <header class="chat-header">
       <div class="peer">
         <div class="title-line"><span id="room-title" class="peer-name"></span><span id="room-count" class="room-count"></span></div>
-        <div class="sub-line"><span id="room-retention" class="retention-badge"></span><span id="peer-status" class="peer-status"></span></div>
+        <div class="sub-line"><span id="room-retention" class="retention-badge"></span><span id="peer-status" class="peer-status"></span><span id="secure-badge" class="secure-badge" hidden>🛡 캡처 차단</span></div>
       </div>
       <button id="lock-btn" class="icon-btn" title="암호화 키 확인" aria-label="암호화 키 확인">🔒</button>
       <button id="menu-btn" class="icon-btn" title="메뉴" aria-label="메뉴">☰</button>
@@ -172,8 +172,14 @@
   <button class="menu-item" data-act="invite">✉️ 초대코드 보내기</button>
   <button class="menu-item owner-only" data-act="settings">⏱ 메시지 보관 설정</button>
   <button class="menu-item" data-act="notify">🔔 알림 켜기</button>
-  <button class="menu-item" data-act="logout">🚪 이 기기에서 나가기</button>
-  <button class="menu-item danger owner-only" data-act="delete">💣 대화방 폭파 (서버 기록 전부 삭제)</button>
+  <button class="menu-item danger" data-act="delete">💣 대화방 삭제 (모두의 기기에서 삭제)</button>
+  <form method="dialog"><button class="btn">닫기</button></form>
+</dialog>
+
+<!-- 메시지 길게 누르기 -->
+<dialog id="msg-dialog" class="sheet">
+  <button class="menu-item" data-msg="copy">📋 복사</button>
+  <button class="menu-item danger" data-msg="delete">🗑 모두에게서 삭제</button>
   <form method="dialog"><button class="btn">닫기</button></form>
 </dialog>
 
@@ -183,6 +189,8 @@
   <video controls playsinline hidden></video>
   <a class="viewer-save" download hidden>저장</a>
 </div>
+<div id="watermark" class="watermark" aria-hidden="true" hidden></div>
+<div id="shield" class="shield-cover" aria-hidden="true"><div>🛡<br>내용 보호 중</div></div>
 <div id="toast" class="toast" hidden></div>
 
 <script type="module" src="app.js"></script>
