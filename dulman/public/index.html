@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#BACEE0">
+  <title>둘만</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 1. 시작 화면 -->
+  <section id="screen-welcome" class="screen welcome" hidden>
+    <div class="brand">
+      <div class="logo" aria-hidden="true">둘</div>
+      <h1>둘만</h1>
+      <p>우리 둘만 쓰는 비밀 메신저</p>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="create" role="tab">새 대화 만들기</button>
+      <button class="tab" data-tab="join" role="tab">초대코드로 들어가기</button>
+    </div>
+
+    <form id="form-create" class="card">
+      <label>내 이름(상대에게 보일 이름)
+        <input name="name" maxlength="20" autocomplete="nickname" placeholder="예: 자기야" required>
+      </label>
+      <button class="btn primary" type="submit">대화방 만들기</button>
+      <p class="hint">만들면 초대코드가 생겨요. 그 코드를 한 사람에게만 보내 주세요. 두 명이 들어오면 방은 자동으로 잠겨요.</p>
+    </form>
+
+    <form id="form-join" class="card" hidden>
+      <label>초대코드
+        <input name="code" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="8자리 코드" required>
+      </label>
+      <label>내 이름
+        <input name="name" maxlength="20" autocomplete="nickname" placeholder="예: 여보" required>
+      </label>
+      <button class="btn primary" type="submit">들어가기</button>
+    </form>
+
+    <p class="foot">🔒 텔레그램 비밀대화 방식(MTProto 2.0) 종단간 암호화</p>
+  </section>
+
+  <!-- 2. 상대 기다리는 화면 -->
+  <section id="screen-wait" class="screen wait" hidden>
+    <div class="wait-box">
+      <div class="logo small" aria-hidden="true">둘</div>
+      <h2>상대방을 기다리고 있어요</h2>
+      <p>아래 초대코드나 링크를 <b>딱 한 사람</b>에게 보내 주세요.</p>
+      <div id="invite-code" class="invite-code"></div>
+      <div class="row-btns">
+        <button id="copy-code" class="btn">코드 복사</button>
+        <button id="share-link" class="btn primary">링크 보내기</button>
+      </div>
+      <p class="hint">상대방이 들어오면 키 교환이 끝나고 대화방이 자동으로 열려요.</p>
+      <button id="cancel-room" class="link-btn">대화방 취소</button>
+    </div>
+  </section>
+
+  <!-- 3. 채팅 화면 -->
+  <section id="screen-chat" class="screen chat" hidden>
+    <header class="chat-header">
+      <div class="peer">
+        <span id="peer-name" class="peer-name"></span>
+        <span id="peer-status" class="peer-status"></span>
+      </div>
+      <button id="lock-btn" class="icon-btn" title="암호화 키 확인" aria-label="암호화 키 확인">🔒</button>
+      <button id="menu-btn" class="icon-btn" title="메뉴" aria-label="메뉴">☰</button>
+    </header>
+
+    <main id="messages" class="messages" aria-live="polite">
+      <div class="e2e-notice">🔒 이 대화는 종단간 암호화되어 있어요.<br>서버는 내용을 볼 수 없어요.</div>
+    </main>
+
+    <footer class="composer">
+      <button id="photo-btn" class="plus-btn" title="사진 보내기" aria-label="사진 보내기">＋</button>
+      <input id="photo-input" type="file" accept="image/*" hidden>
+      <textarea id="input" rows="1" placeholder="메시지 입력" enterkeyhint="send"></textarea>
+      <button id="send-btn" class="send-btn" disabled>전송</button>
+    </footer>
+  </section>
+</div>
+
+<!-- 키 확인 -->
+<dialog id="verify-dialog" class="sheet">
+  <h3>암호화 키 확인</h3>
+  <p class="hint">두 사람의 화면에 <b>똑같은 그림과 이모지</b>가 보이면, 중간에서 누구도 대화를 엿볼 수 없다는 뜻이에요. 만나서 또는 통화로 비교해 보세요.</p>
+  <canvas id="key-canvas" width="192" height="192"></canvas>
+  <div id="key-emoji" class="key-emoji"></div>
+  <code id="key-hex" class="key-hex"></code>
+  <form method="dialog"><button class="btn primary">확인</button></form>
+</dialog>
+
+<!-- 메뉴 -->
+<dialog id="menu-dialog" class="sheet">
+  <h3 id="menu-title">메뉴</h3>
+  <button class="menu-item" data-act="verify">🔒 암호화 키 확인</button>
+  <button class="menu-item" data-act="notify">🔔 알림 켜기</button>
+  <button class="menu-item" data-act="logout">🚪 이 기기에서 나가기</button>
+  <button class="menu-item danger" data-act="delete">💣 대화방 폭파 (서버 기록 전부 삭제)</button>
+  <form method="dialog"><button class="btn">닫기</button></form>
+</dialog>
+
+<div id="viewer" class="viewer" hidden><img alt="사진"></div>
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

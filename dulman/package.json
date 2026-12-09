@@ -1,0 +1,12 @@
+{
+  "name": "dulman",
+  "version": "1.0.0",
+  "description": "둘만 — 연인·친구·부부를 위한 1:1 종단간 암호화 메신저 (MTProto 2.0 비밀대화 방식)",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.mjs"
+  }
+}

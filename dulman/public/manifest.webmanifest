@@ -1,0 +1,9 @@
+{
+  "name": "둘만 — 우리 둘만의 메신저",
+  "short_name": "둘만",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FEE500",
+  "theme_color": "#BACEE0",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
