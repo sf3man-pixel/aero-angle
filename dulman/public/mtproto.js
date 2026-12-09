@@ -134,7 +134,7 @@ export function sha1(msg) {
   return out;
 }
 
-// ───────────────────────── AES-256 ─────────────────────────
+// ───────────────────────── AES-256 (32비트 T-테이블) ─────────────────────────
 const SBOX = new Uint8Array(256);
 const INV_SBOX = new Uint8Array(256);
 (() => {
@@ -158,115 +158,134 @@ function gmul(a, b) {
   while (b) { if (b & 1) r ^= a; a = xtime(a); b >>= 1; }
   return r;
 }
-const MUL = {};
-for (const k of [2, 3, 9, 11, 13, 14]) {
-  MUL[k] = new Uint8Array(256);
-  for (let i = 0; i < 256; i++) MUL[k][i] = gmul(i, k);
+const Te0 = new Uint32Array(256), Te1 = new Uint32Array(256), Te2 = new Uint32Array(256), Te3 = new Uint32Array(256);
+const Td0 = new Uint32Array(256), Td1 = new Uint32Array(256), Td2 = new Uint32Array(256), Td3 = new Uint32Array(256);
+for (let x = 0; x < 256; x++) {
+  const s = SBOX[x], s2 = xtime(s), s3 = s2 ^ s;
+  Te0[x] = ((s2 << 24) | (s << 16) | (s << 8) | s3) >>> 0;
+  Te1[x] = rotr(Te0[x], 8) >>> 0; Te2[x] = rotr(Te0[x], 16) >>> 0; Te3[x] = rotr(Te0[x], 24) >>> 0;
+  const i = INV_SBOX[x];
+  Td0[x] = ((gmul(i, 14) << 24) | (gmul(i, 9) << 16) | (gmul(i, 13) << 8) | gmul(i, 11)) >>> 0;
+  Td1[x] = rotr(Td0[x], 8) >>> 0; Td2[x] = rotr(Td0[x], 16) >>> 0; Td3[x] = rotr(Td0[x], 24) >>> 0;
 }
 
-function expandKey(key) {
+const rd32 = (b, o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+function wr32(b, o, v) { b[o] = v >>> 24; b[o + 1] = v >>> 16; b[o + 2] = v >>> 8; b[o + 3] = v; }
+const subWord = (t) => (SBOX[t >>> 24] << 24) | (SBOX[(t >>> 16) & 255] << 16) | (SBOX[(t >>> 8) & 255] << 8) | SBOX[t & 255];
+
+function encKey(key) {
   if (key.length !== 32) throw new Error('AES-256 키는 32바이트여야 합니다');
-  const w = new Uint8Array(240);
-  w.set(key);
+  const w = new Int32Array(60);
+  for (let i = 0; i < 8; i++) w[i] = rd32(key, i * 4);
   let rcon = 1;
-  const t = new Uint8Array(4);
-  for (let i = 32; i < 240; i += 4) {
-    t.set(w.subarray(i - 4, i));
-    if (i % 32 === 0) {
-      const t0 = t[0];
-      t[0] = SBOX[t[1]] ^ rcon; t[1] = SBOX[t[2]]; t[2] = SBOX[t[3]]; t[3] = SBOX[t0];
-      rcon = xtime(rcon);
-    } else if (i % 32 === 16) {
-      for (let j = 0; j < 4; j++) t[j] = SBOX[t[j]];
-    }
-    for (let j = 0; j < 4; j++) w[i + j] = w[i - 32 + j] ^ t[j];
+  for (let i = 8; i < 60; i++) {
+    let t = w[i - 1];
+    if (i % 8 === 0) { t = subWord((t << 8) | (t >>> 24)) ^ (rcon << 24); rcon = xtime(rcon); }
+    else if (i % 8 === 4) t = subWord(t);
+    w[i] = w[i - 8] ^ t;
   }
   return w;
 }
-
-function encryptBlock(input, w) {
-  const s = Uint8Array.from(input);
-  const tmp = new Uint8Array(16);
-  for (let i = 0; i < 16; i++) s[i] ^= w[i];
-  for (let r = 1; r <= 14; r++) {
-    // SubBytes + ShiftRows
-    for (let c = 0; c < 4; c++) for (let row = 0; row < 4; row++) tmp[row + 4 * c] = SBOX[s[row + 4 * ((c + row) & 3)]];
-    if (r < 14) {
-      // MixColumns
-      for (let c = 0; c < 16; c += 4) {
-        const a0 = tmp[c], a1 = tmp[c + 1], a2 = tmp[c + 2], a3 = tmp[c + 3];
-        s[c] = MUL[2][a0] ^ MUL[3][a1] ^ a2 ^ a3;
-        s[c + 1] = a0 ^ MUL[2][a1] ^ MUL[3][a2] ^ a3;
-        s[c + 2] = a0 ^ a1 ^ MUL[2][a2] ^ MUL[3][a3];
-        s[c + 3] = MUL[3][a0] ^ a1 ^ a2 ^ MUL[2][a3];
-      }
-    } else s.set(tmp);
-    for (let i = 0; i < 16; i++) s[i] ^= w[r * 16 + i];
+function decKey(key) {
+  const e = encKey(key), d = new Int32Array(60);
+  for (let r = 0; r <= 14; r++) for (let c = 0; c < 4; c++) {
+    let w = e[(14 - r) * 4 + c];
+    if (r > 0 && r < 14) w = Td0[SBOX[w >>> 24]] ^ Td1[SBOX[(w >>> 16) & 255]] ^ Td2[SBOX[(w >>> 8) & 255]] ^ Td3[SBOX[w & 255]];
+    d[r * 4 + c] = w;
   }
-  return s;
+  return d;
 }
 
-function decryptBlock(input, w) {
-  const s = Uint8Array.from(input);
-  const tmp = new Uint8Array(16);
-  for (let i = 0; i < 16; i++) s[i] ^= w[224 + i];
-  for (let r = 13; r >= 0; r--) {
-    // InvShiftRows + InvSubBytes
-    for (let c = 0; c < 4; c++) for (let row = 0; row < 4; row++) tmp[row + 4 * ((c + row) & 3)] = INV_SBOX[s[row + 4 * c]];
-    for (let i = 0; i < 16; i++) tmp[i] ^= w[r * 16 + i];
-    if (r > 0) {
-      // InvMixColumns
-      for (let c = 0; c < 16; c += 4) {
-        const a0 = tmp[c], a1 = tmp[c + 1], a2 = tmp[c + 2], a3 = tmp[c + 3];
-        s[c] = MUL[14][a0] ^ MUL[11][a1] ^ MUL[13][a2] ^ MUL[9][a3];
-        s[c + 1] = MUL[9][a0] ^ MUL[14][a1] ^ MUL[11][a2] ^ MUL[13][a3];
-        s[c + 2] = MUL[13][a0] ^ MUL[9][a1] ^ MUL[14][a2] ^ MUL[11][a3];
-        s[c + 3] = MUL[11][a0] ^ MUL[13][a1] ^ MUL[9][a2] ^ MUL[14][a3];
-      }
-    } else s.set(tmp);
+const OUT = new Int32Array(4);
+function encWords(s0, s1, s2, s3, k) {
+  s0 ^= k[0]; s1 ^= k[1]; s2 ^= k[2]; s3 ^= k[3];
+  for (let ki = 4; ki < 56; ki += 4) {
+    const t0 = Te0[s0 >>> 24] ^ Te1[(s1 >>> 16) & 255] ^ Te2[(s2 >>> 8) & 255] ^ Te3[s3 & 255] ^ k[ki];
+    const t1 = Te0[s1 >>> 24] ^ Te1[(s2 >>> 16) & 255] ^ Te2[(s3 >>> 8) & 255] ^ Te3[s0 & 255] ^ k[ki + 1];
+    const t2 = Te0[s2 >>> 24] ^ Te1[(s3 >>> 16) & 255] ^ Te2[(s0 >>> 8) & 255] ^ Te3[s1 & 255] ^ k[ki + 2];
+    const t3 = Te0[s3 >>> 24] ^ Te1[(s0 >>> 16) & 255] ^ Te2[(s1 >>> 8) & 255] ^ Te3[s2 & 255] ^ k[ki + 3];
+    s0 = t0; s1 = t1; s2 = t2; s3 = t3;
   }
-  return s;
+  const S = SBOX;
+  OUT[0] = ((S[s0 >>> 24] << 24) | (S[(s1 >>> 16) & 255] << 16) | (S[(s2 >>> 8) & 255] << 8) | S[s3 & 255]) ^ k[56];
+  OUT[1] = ((S[s1 >>> 24] << 24) | (S[(s2 >>> 16) & 255] << 16) | (S[(s3 >>> 8) & 255] << 8) | S[s0 & 255]) ^ k[57];
+  OUT[2] = ((S[s2 >>> 24] << 24) | (S[(s3 >>> 16) & 255] << 16) | (S[(s0 >>> 8) & 255] << 8) | S[s1 & 255]) ^ k[58];
+  OUT[3] = ((S[s3 >>> 24] << 24) | (S[(s0 >>> 16) & 255] << 16) | (S[(s1 >>> 8) & 255] << 8) | S[s2 & 255]) ^ k[59];
+}
+function decWords(s0, s1, s2, s3, k) {
+  s0 ^= k[0]; s1 ^= k[1]; s2 ^= k[2]; s3 ^= k[3];
+  for (let ki = 4; ki < 56; ki += 4) {
+    const t0 = Td0[s0 >>> 24] ^ Td1[(s3 >>> 16) & 255] ^ Td2[(s2 >>> 8) & 255] ^ Td3[s1 & 255] ^ k[ki];
+    const t1 = Td0[s1 >>> 24] ^ Td1[(s0 >>> 16) & 255] ^ Td2[(s3 >>> 8) & 255] ^ Td3[s2 & 255] ^ k[ki + 1];
+    const t2 = Td0[s2 >>> 24] ^ Td1[(s1 >>> 16) & 255] ^ Td2[(s0 >>> 8) & 255] ^ Td3[s3 & 255] ^ k[ki + 2];
+    const t3 = Td0[s3 >>> 24] ^ Td1[(s2 >>> 16) & 255] ^ Td2[(s1 >>> 8) & 255] ^ Td3[s0 & 255] ^ k[ki + 3];
+    s0 = t0; s1 = t1; s2 = t2; s3 = t3;
+  }
+  const S = INV_SBOX;
+  OUT[0] = ((S[s0 >>> 24] << 24) | (S[(s3 >>> 16) & 255] << 16) | (S[(s2 >>> 8) & 255] << 8) | S[s1 & 255]) ^ k[56];
+  OUT[1] = ((S[s1 >>> 24] << 24) | (S[(s0 >>> 16) & 255] << 16) | (S[(s3 >>> 8) & 255] << 8) | S[s2 & 255]) ^ k[57];
+  OUT[2] = ((S[s2 >>> 24] << 24) | (S[(s1 >>> 16) & 255] << 16) | (S[(s0 >>> 8) & 255] << 8) | S[s3 & 255]) ^ k[58];
+  OUT[3] = ((S[s3 >>> 24] << 24) | (S[(s2 >>> 16) & 255] << 16) | (S[(s1 >>> 8) & 255] << 8) | S[s0 & 255]) ^ k[59];
 }
 
-// 테스트용으로 블록 함수 노출
-export const _aes = { expandKey, encryptBlock, decryptBlock };
+function blockOp(block, k, fn) {
+  fn(rd32(block, 0), rd32(block, 4), rd32(block, 8), rd32(block, 12), k);
+  const o = new Uint8Array(16);
+  for (let i = 0; i < 4; i++) wr32(o, i * 4, OUT[i]);
+  return o;
+}
+// 테스트용
+export const _aes = {
+  encryptBlock: (block, key) => blockOp(block, encKey(key), encWords),
+  decryptBlock: (block, key) => blockOp(block, decKey(key), decWords),
+};
 
 // ───────────────────────── AES-256-IGE ─────────────────────────
 // iv(32바이트) = c₀(16) ‖ p₀(16)
 //   암호화: cᵢ = E(pᵢ ⊕ cᵢ₋₁) ⊕ pᵢ₋₁
 //   복호화: pᵢ = D(cᵢ ⊕ pᵢ₋₁) ⊕ cᵢ₋₁
-export function igeEncrypt(data, key, iv) {
+function ige(data, key, iv, decrypt, onProgress) {
   if (data.length % 16) throw new Error('IGE 입력은 16바이트 배수여야 합니다');
-  const w = expandKey(key);
+  const k = decrypt ? decKey(key) : encKey(key);
+  const fn = decrypt ? decWords : encWords;
   const out = new Uint8Array(data.length);
-  let cPrev = iv.slice(0, 16), pPrev = iv.slice(16, 32);
-  const blk = new Uint8Array(16);
+  let c0 = rd32(iv, 0), c1 = rd32(iv, 4), c2 = rd32(iv, 8), c3 = rd32(iv, 12);   // 이전 암호문 블록
+  let p0 = rd32(iv, 16), p1 = rd32(iv, 20), p2 = rd32(iv, 24), p3 = rd32(iv, 28); // 이전 평문 블록
+  const STEP = 1 << 20;
   for (let off = 0; off < data.length; off += 16) {
-    const p = data.subarray(off, off + 16);
-    for (let i = 0; i < 16; i++) blk[i] = p[i] ^ cPrev[i];
-    const c = encryptBlock(blk, w);
-    for (let i = 0; i < 16; i++) c[i] ^= pPrev[i];
-    out.set(c, off);
-    cPrev = c; pPrev = p;
+    const a0 = rd32(data, off), a1 = rd32(data, off + 4), a2 = rd32(data, off + 8), a3 = rd32(data, off + 12);
+    if (!decrypt) {
+      fn(a0 ^ c0, a1 ^ c1, a2 ^ c2, a3 ^ c3, k);
+      c0 = OUT[0] ^ p0; c1 = OUT[1] ^ p1; c2 = OUT[2] ^ p2; c3 = OUT[3] ^ p3;
+      p0 = a0; p1 = a1; p2 = a2; p3 = a3;
+      wr32(out, off, c0); wr32(out, off + 4, c1); wr32(out, off + 8, c2); wr32(out, off + 12, c3);
+    } else {
+      fn(a0 ^ p0, a1 ^ p1, a2 ^ p2, a3 ^ p3, k);
+      p0 = OUT[0] ^ c0; p1 = OUT[1] ^ c1; p2 = OUT[2] ^ c2; p3 = OUT[3] ^ c3;
+      c0 = a0; c1 = a1; c2 = a2; c3 = a3;
+      wr32(out, off, p0); wr32(out, off + 4, p1); wr32(out, off + 8, p2); wr32(out, off + 12, p3);
+    }
+    if (onProgress && (off & (STEP - 1)) === 0) onProgress(off / data.length);
   }
   return out;
 }
+export const igeEncrypt = (data, key, iv, onProgress) => ige(data, key, iv, false, onProgress);
+export const igeDecrypt = (data, key, iv, onProgress) => ige(data, key, iv, true, onProgress);
 
-export function igeDecrypt(data, key, iv) {
-  if (data.length % 16) throw new Error('IGE 입력은 16바이트 배수여야 합니다');
-  const w = expandKey(key);
-  const out = new Uint8Array(data.length);
-  let cPrev = iv.slice(0, 16), pPrev = iv.slice(16, 32);
-  const blk = new Uint8Array(16);
-  for (let off = 0; off < data.length; off += 16) {
-    const c = data.subarray(off, off + 16);
-    for (let i = 0; i < 16; i++) blk[i] = c[i] ^ pPrev[i];
-    const p = decryptBlock(blk, w);
-    for (let i = 0; i < 16; i++) p[i] ^= cPrev[i];
-    out.set(p, off);
-    cPrev = c; pPrev = p;
-  }
-  return out;
+// ───────────────────────── 파일 암호화 (텔레그램 비밀대화 파일 방식) ─────────────────────────
+// 파일마다 새 난수 key(32)/iv(32)로 AES-256-IGE 암호화. key/iv 는 종단간 암호화된 메시지 안에만 담긴다.
+// 추가로 암호문 SHA-256 을 메시지에 넣어 서버가 파일을 바꿔치기하면 탐지한다.
+export function encryptFile(bytes, onProgress) {
+  const key = randomBytes(32), iv = randomBytes(32);
+  const padded = new Uint8Array(Math.ceil((bytes.length || 1) / 16) * 16);
+  padded.set(bytes);
+  padded.set(randomBytes(padded.length - bytes.length), bytes.length);
+  const data = igeEncrypt(padded, key, iv, onProgress);
+  return { data, key: toHex(key), iv: toHex(iv), sha: toHex(sha256(data)), size: bytes.length };
+}
+export function decryptFile(data, meta, onProgress) {
+  if (toHex(sha256(data)) !== meta.sha) throw new Error('파일 무결성 검증 실패');
+  return igeDecrypt(data, fromHex(meta.key), fromHex(meta.iv), onProgress).subarray(0, meta.size);
 }
 
 // ───────────────────────── Diffie–Hellman ─────────────────────────

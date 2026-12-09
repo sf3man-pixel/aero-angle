@@ -19,10 +19,9 @@ test('AES-256 블록 암복호화가 Node(aes-256-ecb)와 일치', () => {
     const key = crypto.randomBytes(32), block = crypto.randomBytes(16);
     const c = crypto.createCipheriv('aes-256-ecb', key, null).setAutoPadding(false);
     const expected = Buffer.concat([c.update(block), c.final()]);
-    const w = mt._aes.expandKey(new Uint8Array(key));
-    const got = mt._aes.encryptBlock(new Uint8Array(block), w);
+    const got = mt._aes.encryptBlock(new Uint8Array(block), new Uint8Array(key));
     assert.deepEqual(buf(got), expected);
-    assert.deepEqual(buf(mt._aes.decryptBlock(got, w)), block);
+    assert.deepEqual(buf(mt._aes.decryptBlock(got, new Uint8Array(key))), block);
   }
 });
 
@@ -87,4 +86,15 @@ test('키 시각화가 양쪽에서 동일', () => {
   assert.deepEqual(vA, vB);
   assert.equal(vA.grid.length, 144);
   assert.equal(vA.emoji.length, 4);
+});
+
+test('파일 암호화 왕복 및 바꿔치기 탐지', () => {
+  for (const len of [0, 1, 16, 12345]) {
+    const f = new Uint8Array(crypto.randomBytes(len));
+    const e = mt.encryptFile(f);
+    assert.equal(e.data.length % 16, 0);
+    assert.deepEqual(mt.decryptFile(e.data, e), f);
+    const bad = e.data.slice(); bad[0] ^= 1;
+    assert.throws(() => mt.decryptFile(bad, e), /무결성/);
+  }
 });

@@ -17,26 +17,39 @@
     <div class="brand">
       <div class="logo" aria-hidden="true">둘</div>
       <h1>둘만</h1>
-      <p>우리 둘만 쓰는 비밀 메신저</p>
+      <p>우리끼리만 쓰는 비밀 메신저</p>
     </div>
 
     <div class="tabs" role="tablist">
-      <button class="tab active" data-tab="create" role="tab">새 대화 만들기</button>
+      <button class="tab active" data-tab="create" role="tab">새 대화방 만들기</button>
       <button class="tab" data-tab="join" role="tab">초대코드로 들어가기</button>
     </div>
 
     <form id="form-create" class="card">
-      <label>내 이름(상대에게 보일 이름)
+      <label>내 이름 (다른 사람에게 보일 이름)
         <input name="name" maxlength="20" autocomplete="nickname" placeholder="예: 자기야" required>
       </label>
+      <label>대화방 이름 (선택)
+        <input name="title" maxlength="30" placeholder="예: 우리집 💛">
+      </label>
+      <label>인원 (나 포함)
+        <select name="capacity">
+          <option value="2" selected>2명 — 연인·부부·단짝</option>
+          <option value="3">3명</option><option value="4">4명</option><option value="5">5명</option>
+          <option value="6">6명</option><option value="7">7명</option><option value="8">8명</option>
+          <option value="9">9명</option><option value="10">10명</option>
+        </select>
+      </label>
+      <div class="retention-slot"></div>
       <button class="btn primary" type="submit">대화방 만들기</button>
-      <p class="hint">만들면 초대코드가 생겨요. 그 코드를 한 사람에게만 보내 주세요. 두 명이 들어오면 방은 자동으로 잠겨요.</p>
+      <p class="hint">정한 인원이 다 들어오면 초대가 자동으로 마감돼서, 그 뒤로는 아무도 들어올 수 없어요.</p>
     </form>
 
     <form id="form-join" class="card" hidden>
       <label>초대코드
         <input name="code" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="8자리 코드" required>
       </label>
+      <p id="invite-info" class="hint" hidden></p>
       <label>내 이름
         <input name="name" maxlength="20" autocomplete="nickname" placeholder="예: 여보" required>
       </label>
@@ -46,18 +59,18 @@
     <p class="foot">🔒 텔레그램 비밀대화 방식(MTProto 2.0) 종단간 암호화</p>
   </section>
 
-  <!-- 2. 상대 기다리는 화면 -->
+  <!-- 2. 기다리는 화면 -->
   <section id="screen-wait" class="screen wait" hidden>
     <div class="wait-box">
       <div class="logo small" aria-hidden="true">둘</div>
-      <h2>상대방을 기다리고 있어요</h2>
-      <p>아래 초대코드나 링크를 <b>딱 한 사람</b>에게 보내 주세요.</p>
+      <h2>함께할 사람을 기다리고 있어요</h2>
+      <p id="wait-count"></p>
       <div id="invite-code" class="invite-code"></div>
       <div class="row-btns">
         <button id="copy-code" class="btn">코드 복사</button>
         <button id="share-link" class="btn primary">링크 보내기</button>
       </div>
-      <p class="hint">상대방이 들어오면 키 교환이 끝나고 대화방이 자동으로 열려요.</p>
+      <p class="hint">누군가 들어오면 대화방이 자동으로 열려요.</p>
       <button id="cancel-room" class="link-btn">대화방 취소</button>
     </div>
   </section>
@@ -66,47 +79,110 @@
   <section id="screen-chat" class="screen chat" hidden>
     <header class="chat-header">
       <div class="peer">
-        <span id="peer-name" class="peer-name"></span>
-        <span id="peer-status" class="peer-status"></span>
+        <div class="title-line"><span id="room-title" class="peer-name"></span><span id="room-count" class="room-count"></span></div>
+        <div class="sub-line"><span id="room-retention" class="retention-badge"></span><span id="peer-status" class="peer-status"></span></div>
       </div>
       <button id="lock-btn" class="icon-btn" title="암호화 키 확인" aria-label="암호화 키 확인">🔒</button>
       <button id="menu-btn" class="icon-btn" title="메뉴" aria-label="메뉴">☰</button>
     </header>
 
+    <div id="invite-banner" class="invite-banner" hidden>
+      <span id="invite-banner-text"></span>
+      <button id="invite-banner-share">초대하기</button>
+    </div>
+
     <main id="messages" class="messages" aria-live="polite">
-      <div class="e2e-notice">🔒 이 대화는 종단간 암호화되어 있어요.<br>서버는 내용을 볼 수 없어요.</div>
+      <div class="e2e-notice">🔒 이 대화는 종단간 암호화되어 있어요.<br>서버는 메시지·사진·파일 내용을 볼 수 없어요.</div>
     </main>
 
+    <div id="sticker-panel" class="sticker-panel" hidden>
+      <div id="sticker-tabs" class="sticker-tabs"></div>
+      <div id="sticker-grid" class="sticker-grid"></div>
+    </div>
+
     <footer class="composer">
-      <button id="photo-btn" class="plus-btn" title="사진 보내기" aria-label="사진 보내기">＋</button>
-      <input id="photo-input" type="file" accept="image/*" hidden>
+      <button id="attach-btn" class="plus-btn" title="사진·동영상·파일" aria-label="첨부">＋</button>
+      <input id="media-input" type="file" accept="image/*,video/*" multiple hidden>
+      <input id="file-input" type="file" multiple hidden>
       <textarea id="input" rows="1" placeholder="메시지 입력" enterkeyhint="send"></textarea>
+      <button id="sticker-btn" class="emo-btn" title="이모티콘" aria-label="이모티콘">☺</button>
       <button id="send-btn" class="send-btn" disabled>전송</button>
     </footer>
   </section>
 </div>
 
+<!-- 보관 설정 (재사용 템플릿) -->
+<template id="retention-tpl">
+  <label>메시지 보관
+    <select name="retention">
+      <option value="read">🔥 보는 즉시 삭제 (모두 읽으면)</option>
+      <option value="ttl:3600000">⏱ 1시간 후 삭제</option>
+      <option value="ttl:86400000" selected>⏱ 1일 후 삭제</option>
+      <option value="ttl:604800000">⏱ 7일 후 삭제</option>
+      <option value="ttl:2592000000">⏱ 30일 후 삭제</option>
+      <option value="custom">📅 직접 설정…</option>
+      <option value="forever">♾ 삭제 안 함</option>
+    </select>
+  </label>
+  <div class="custom-ttl" hidden>
+    <input name="ttlNum" type="number" min="1" max="525600" value="3" inputmode="numeric">
+    <select name="ttlUnit">
+      <option value="60000">분</option>
+      <option value="3600000">시간</option>
+      <option value="86400000" selected>일</option>
+    </select>
+    <span>후 자동 삭제</span>
+  </div>
+</template>
+
+<!-- 첨부 메뉴 -->
+<dialog id="attach-dialog" class="sheet">
+  <h3>보내기</h3>
+  <button class="menu-item" data-attach="media">🖼 사진 · 동영상</button>
+  <button class="menu-item" data-attach="file">📎 파일</button>
+  <form method="dialog"><button class="btn">닫기</button></form>
+</dialog>
+
 <!-- 키 확인 -->
 <dialog id="verify-dialog" class="sheet">
   <h3>암호화 키 확인</h3>
-  <p class="hint">두 사람의 화면에 <b>똑같은 그림과 이모지</b>가 보이면, 중간에서 누구도 대화를 엿볼 수 없다는 뜻이에요. 만나서 또는 통화로 비교해 보세요.</p>
-  <canvas id="key-canvas" width="192" height="192"></canvas>
-  <div id="key-emoji" class="key-emoji"></div>
-  <code id="key-hex" class="key-hex"></code>
+  <p class="hint">나와 각 사람 사이의 비밀 키예요. 상대방 화면의 <b>내 이름 칸</b>과 그림·이모지가 같으면, 중간에서 누구도 엿볼 수 없다는 뜻이에요.</p>
+  <div id="verify-list" class="verify-list"></div>
   <form method="dialog"><button class="btn primary">확인</button></form>
+</dialog>
+
+<!-- 보관 설정 변경 -->
+<dialog id="settings-dialog" class="sheet">
+  <form id="settings-form" class="card flat">
+    <h3>메시지 보관 설정</h3>
+    <div class="retention-slot"></div>
+    <p class="hint">바꾼 뒤에 보내는 메시지부터 적용돼요. 서버에서 지워지면 사진·동영상·파일도 함께 지워져요.</p>
+    <div class="row-btns">
+      <button class="btn" type="button" value="cancel" id="settings-cancel">취소</button>
+      <button class="btn primary" type="submit">저장</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- 메뉴 -->
 <dialog id="menu-dialog" class="sheet">
   <h3 id="menu-title">메뉴</h3>
+  <p id="menu-members" class="hint"></p>
   <button class="menu-item" data-act="verify">🔒 암호화 키 확인</button>
+  <button class="menu-item" data-act="invite">✉️ 초대코드 보내기</button>
+  <button class="menu-item owner-only" data-act="settings">⏱ 메시지 보관 설정</button>
   <button class="menu-item" data-act="notify">🔔 알림 켜기</button>
   <button class="menu-item" data-act="logout">🚪 이 기기에서 나가기</button>
-  <button class="menu-item danger" data-act="delete">💣 대화방 폭파 (서버 기록 전부 삭제)</button>
+  <button class="menu-item danger owner-only" data-act="delete">💣 대화방 폭파 (서버 기록 전부 삭제)</button>
   <form method="dialog"><button class="btn">닫기</button></form>
 </dialog>
 
-<div id="viewer" class="viewer" hidden><img alt="사진"></div>
+<div id="viewer" class="viewer" hidden>
+  <button class="viewer-close" aria-label="닫기">✕</button>
+  <img alt="사진" hidden>
+  <video controls playsinline hidden></video>
+  <a class="viewer-save" download hidden>저장</a>
+</div>
 <div id="toast" class="toast" hidden></div>
 
 <script type="module" src="app.js"></script>
