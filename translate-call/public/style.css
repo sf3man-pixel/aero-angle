@@ -1,0 +1,33 @@
+:root { color-scheme: light; --ink: #17212b; --blue: #1557c0; font-family: system-ui, sans-serif; font-size: 18px; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; background: #e9eff5; color: var(--ink); display: grid; place-items: center; }
+.card { width: min(92vw, 440px); background: #fff; border-radius: 16px; padding: 28px 24px; margin: 16px 0; }
+h1 { margin: 0 0 8px; font-size: 1.6rem; }
+p { line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
+label { display: block; margin: 16px 0; font-weight: 600; }
+select, input { display: block; width: 100%; margin-top: 6px; padding: 12px; font: inherit; color: inherit; background: #fff; border: 1px solid #8a97a5; border-radius: 10px; }
+button, .button { display: block; width: 100%; padding: 14px; margin-top: 12px; border: 0; border-radius: 10px; font: inherit; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
+:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
+.primary { background: var(--blue); color: #fff; }
+.whatsapp { background: #0b6b4f; color: #fff; }
+.error { color: #b3261e; margin-bottom: 0; }
+.error:empty { display: none; }
+.small { font-size: .85rem; }
+
+#call { position: fixed; inset: 0; background: #10161c; color: #fff; }
+#remote { width: 100%; height: 100%; object-fit: contain; }
+#local { position: absolute; top: 12px; right: 12px; width: clamp(90px, 22vw, 200px); border-radius: 10px; background: #2b3640; transform: scaleX(-1); }
+#status { position: absolute; top: 12px; left: 12px; right: calc(clamp(90px, 22vw, 200px) + 24px); width: fit-content; margin: 0; padding: 8px 12px; border-radius: 10px; background: #000b; font-size: .9rem; }
+#captions { position: absolute; left: 12px; right: 12px; bottom: calc(96px + env(safe-area-inset-bottom)); max-height: 38dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; max-width: 760px; margin: 0 auto; }
+.bubble { padding: 10px 14px; border-radius: 12px; background: #000c; max-width: 88%; align-self: flex-start; overflow-wrap: anywhere; }
+.bubble.mine { align-self: flex-end; background: #123f86e6; font-size: .85rem; }
+.bubble .src { font-size: .8rem; color: #ccd6e0; }
+.bubble .dst { font-size: 1.15rem; font-weight: 600; }
+.bubble.mine .src, .bubble.mine .dst { font-size: .9rem; font-weight: 400; color: #fff; }
+#controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 8px; padding: 10px 8px calc(10px + env(safe-area-inset-bottom)); background: #10161c; }
+#controls button { margin: 0; flex: 1 1 0; min-width: 0; max-width: 120px; padding: 8px 2px; background: #33404c; color: #fff; font-size: .72rem; }
+#controls i { display: block; font-style: normal; font-size: 1.3rem; }
+#controls button[aria-pressed="false"] { background: #fff; color: var(--ink); }
+#controls button[aria-pressed="false"] span { text-decoration: line-through; }
+#controls #end { background: #b3261e; }

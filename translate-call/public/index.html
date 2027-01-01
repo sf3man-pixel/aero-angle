@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>통역 영상통화</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="home" class="card" hidden>
+    <h1>통역 영상통화</h1>
+    <p>나는 한국말로, 친구는 친구 나라 말로 이야기해요.</p>
+    <form id="create">
+      <label>친구가 쓰는 말 <select id="friendLang"></select></label>
+      <label>내 비밀번호 <input id="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary">통화방 만들기</button>
+    </form>
+    <p id="homeError" class="error" role="alert"></p>
+    <div id="invite" hidden>
+      <p><b>방이 생겼어요!</b> 링크는 24시간 동안 쓸 수 있어요.</p>
+      <a id="whatsapp" class="button whatsapp" target="_blank" rel="noopener">① 왓츠앱으로 링크 보내기</a>
+      <a id="enter" class="button primary">② 나도 들어가기</a>
+      <input id="link" readonly aria-label="통화방 링크">
+    </div>
+  </main>
+
+  <main id="lobby" class="card" hidden>
+    <label><span data-t="hear"></span> <select id="myLang"></select></label>
+    <p data-t="headphones"></p>
+    <p class="small" data-t="consent"></p>
+    <button id="join" class="primary" data-t="join"></button>
+    <p id="lobbyError" class="error" role="alert"></p>
+  </main>
+
+  <main id="call" hidden>
+    <video id="remote" autoplay playsinline></video>
+    <video id="local" autoplay playsinline muted></video>
+    <p id="status" role="status"></p>
+    <div id="captions" aria-live="polite"></div>
+    <div id="controls">
+      <button id="mic" aria-pressed="true"><i>🎤</i><span data-t="mic"></span></button>
+      <button id="cam" aria-pressed="true"><i>📷</i><span data-t="cam"></span></button>
+      <button id="voice" aria-pressed="true"><i>🗣️</i><span data-t="voice"></span></button>
+      <button id="orig" aria-pressed="false"><i>👂</i><span data-t="orig"></span></button>
+      <button id="end"><i>📞</i><span data-t="end"></span></button>
+    </div>
+    <audio id="translated" autoplay></audio>
+  </main>
+
+  <main id="done" class="card" hidden><p id="doneText"></p></main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

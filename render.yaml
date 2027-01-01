@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: translate-call
+    runtime: node
+    plan: free
+    rootDir: translate-call
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: HOST_PASSWORD
+        sync: false

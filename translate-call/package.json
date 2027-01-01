@@ -1,0 +1,13 @@
+{
+  "name": "translate-call",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Two-person video call with live voice translation, shared by a WhatsApp link",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": { "ws": "^8.18.0" }
+}
