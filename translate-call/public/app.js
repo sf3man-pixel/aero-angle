@@ -305,6 +305,9 @@ function call(lang, media) {
   $('end').onclick = () => finish('ended');
   window.addEventListener('pagehide', () => finish('ended'));
 
+  // Free hosting sleeps after 15 quiet minutes, which would cut a long call.
+  const awake = setInterval(() => (over ? clearInterval(awake) : send({ type: 'ping' })), 4 * 60_000);
+
   status('connecting');
   connect();
 }
